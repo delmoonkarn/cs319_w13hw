@@ -1,0 +1,27 @@
+# Supabase pauses a free project that gets too little database activity in a week
+# ("a few requests a day is usually enough"). This runs one small query every
+# 6 hours so the project stays awake; extra runs cover any that GitHub skips.
+# It connects straight to the database; the app doesn't need to be deployed.
+#
+# Needs the repository secret SUPABASE_DB_URL: the "Session pooler" connection
+# string from Supabase (Connect button), with the database password filled in.
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *" # every 6 hours: 07:00, 13:00, 19:00, 01:00 Thai time
+  workflow_dispatch: # "Run workflow" button for testing
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query the database
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DB_URL" ]; then
+            echo "The SUPABASE_DB_URL secret is missing (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          psql "$DB_URL" -c 'select count(*) as anime from "Anime";'
