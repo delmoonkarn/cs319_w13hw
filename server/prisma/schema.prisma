@@ -1,0 +1,205 @@
+// Anime Tracker database (HW3 Full-Stack CRUD, Supabase PostgreSQL)
+//
+//   Team ──< Member                             (About page)
+//   Anime ──< Episode                           @@unique([animeId, number])
+//   Anime ──< AnimeRelation >── Anime           @@unique([sourceId, destinationId])
+//   User ──< Watchlist >── Anime                @@unique([userId, animeId])
+//   User ──< Favorite  >── Anime                @@unique([userId, animeId])
+//   User ──< StreamLink >── Anime               userId empty = link shared with everyone
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// The connection string is set in prisma7.config.ts (read from .env)
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- enums ----------
+
+// Watchlist tabs: Watching / Interested / Completed
+enum WatchStatus {
+  watching
+  interested
+  completed
+}
+
+// current = airing now; tba / unreleased / upcoming = not aired yet
+enum AnimeStatus {
+  current
+  finished
+  tba
+  unreleased
+  upcoming
+}
+
+enum AnimeSubtype {
+  TV
+  movie
+  OVA
+  ONA
+  special
+  music
+}
+
+// winter = Jan-Mar, spring = Apr-Jun, summer = Jul-Sep, fall = Oct-Dec
+enum Season {
+  winter
+  spring
+  summer
+  fall
+}
+
+// How the destination show relates to the source show
+enum RelationRole {
+  prequel
+  sequel
+  parent_story
+  side_story
+  full_story
+  summary
+  alternative_setting
+  alternative_version
+  spinoff
+  adaptation
+  character
+  other
+}
+
+// ---------- About page ----------
+
+model Team {
+  id      Int      @id @default(autoincrement())
+  name    String   @unique
+  members Member[] // 1:N
+}
+
+model Member {
+  id        Int     @id @default(autoincrement())
+  teamId    Int
+  fullName  String
+  nickname  String
+  studentId String  @unique
+  role      String
+  photo     String? // file name in client/src/images/members/, e.g. "earth.jpg"
+  sortOrder Int     @default(0)
+  team      Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+}
+
+// ---------- users and their collections ----------
+
+model User {
+  id          Int          @id @default(autoincrement())
+  email       String       @unique
+  password    String // plain text, simple login for this homework only
+  name        String
+  watchlists  Watchlist[] // 1:N shows on this user's watchlist
+  favorites   Favorite[] // 1:N favorite shows
+  streamLinks StreamLink[] // 1:N personal "where to watch" links
+  createdAt   DateTime     @default(now())
+}
+
+model Watchlist {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  animeId   Int
+  status    WatchStatus @default(interested)
+  progress  Int         @default(0) // episodes watched
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime     Anime       @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([userId, animeId]) // a show can be on a user's watchlist only once
+}
+
+model Favorite {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  animeId   Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime     Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, animeId]) // a user can favorite a show only once
+}
+
+model StreamLink {
+  id        Int      @id @default(autoincrement())
+  animeId   Int
+  userId    Int? // empty = shared link everyone sees (Edit links page), set = personal link
+  label     String   @db.VarChar(40) // e.g. Crunchyroll, Netflix
+  url       String
+  anime     Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([animeId])
+}
+
+// ---------- anime catalogue ----------
+
+model Anime {
+  id             Int             @id // Kitsu anime id (where the sample data came from), not auto-generated
+  canonicalTitle String
+  titleEn        String?
+  titleEnJp      String? // romaji, e.g. "Shingeki no Kyojin"
+  titleJaJp      String? // Japanese, e.g. "進撃の巨人"
+  synopsis       String?
+  averageRating  Float? // out of 100
+  userCount      Int             @default(0) // how many people track it: "most popular" sort
+  favoritesCount Int             @default(0)
+  popularityRank Int?
+  ratingRank     Int?
+  trendingRank   Int? // 1 = most trending right now, empty = not trending
+  episodeCount   Int? // empty while a show is still airing
+  episodeLength  Int? // minutes
+  status         AnimeStatus
+  subtype        AnimeSubtype
+  startDate      DateTime?       @db.Date
+  endDate        DateTime?       @db.Date
+  season         Season? // from startDate
+  seasonYear     Int?
+  nextRelease    DateTime?
+  ageRating      String? // G, PG, R, R18
+  ageRatingGuide String?
+  posterSmall    String?
+  posterMedium   String?
+  posterLarge    String?
+  coverImage     String? // wide banner on the Detail page
+  youtubeVideoId String? // trailer
+  episodes       Episode[] // 1:N
+  relatedTo      AnimeRelation[] @relation("RelationSource") // this show's prequels, sequels...
+  relatedFrom    AnimeRelation[] @relation("RelationDestination")
+  watchlists     Watchlist[]
+  favorites      Favorite[]
+  streamLinks    StreamLink[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([seasonYear, season])
+  @@index([status])
+}
+
+model Episode {
+  id      Int       @id @default(autoincrement())
+  animeId Int
+  number  Int
+  airdate DateTime? @db.Date // empty = not scheduled yet
+  anime   Anime     @relation(fields: [animeId], references: [id], onDelete: Cascade)
+
+  @@unique([animeId, number]) // one row per episode number
+}
+
+model AnimeRelation {
+  id            Int          @id @default(autoincrement())
+  sourceId      Int
+  destinationId Int
+  role          RelationRole
+  source        Anime        @relation("RelationSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  destination   Anime        @relation("RelationDestination", fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, destinationId]) // a pair of shows is related once
+}
